@@ -199,6 +199,19 @@
     var statusEl = contactForm.querySelector("[data-form-status]");
     var submitBtn = contactForm.querySelector(".form__submit");
 
+    var champsCreneau = contactForm.querySelectorAll("[data-creneau]");
+    var sujetEl = contactForm.querySelector('[name="subject"]');
+    // Date et heure obligatoires pour une table ou une privatisation
+    function majCreneau() {
+      var v = sujetEl ? sujetEl.value : "";
+      var oblig = v === "Réservation table" || v === "Privatisation / événement";
+      Array.prototype.forEach.call(champsCreneau, function (c) { c.required = oblig; });
+    }
+    var dateEl = contactForm.querySelector('[name="date"]');
+    if (dateEl) { try { dateEl.min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); } catch (err) {} }
+    if (sujetEl) sujetEl.addEventListener("change", majCreneau);
+    majCreneau();
+
     // Désactive le bouton tant que tous les champs obligatoires ne sont pas remplis
     function checkFormValidity() {
       var allFilled = Array.prototype.every.call(
@@ -217,6 +230,14 @@
       statusEl.setAttribute("data-state", state);
       statusEl.hidden = false;
     }
+    var MESSAGES_ERREUR = {
+      telephone: "Ce numéro de téléphone ne semble pas valide.",
+      email: "Cette adresse e-mail ne semble pas valide.",
+      creneau: "Indiquez la date et l'heure souhaitées.",
+      date: "Cette date n'est pas valide (elle doit être à venir).",
+      heure: "Cette heure n'est pas valide.",
+      personnes: "Indiquez le nombre de personnes."
+    };
 
     contactForm.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -236,8 +257,9 @@
         "Téléphone": get("phone"),
         "Objet": subject,
         "Date souhaitée": get("date"),
+        "Heure": get("time"),
         "Nombre de personnes": get("guests"),
-        "Message": get("message"),
+        "Commentaire / préférences": get("message"),
         _subject: "Le Millésime — " + subject + " — " + get("name"),
         _replyto: get("email"),
         _template: "table",
@@ -250,38 +272,44 @@
         statusEl.removeAttribute("data-state");
       }
 
-      // 1) Enregistrement dans le tableau de bord du Millésime
-      var guests = parseInt(get("guests"), 10);
-      var enBase = fetch(BASE_URL + "/rest/v1/demandes", {
+      // 1) Enregistrement dans le tableau de bord + SMS au bar et au client
+      var enBase = fetch(BASE_URL + "/functions/v1/reservation", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "apikey": BASE_CLE, "Authorization": "Bearer " + BASE_CLE, "Prefer": "return=minimal" },
+        headers: { "Content-Type": "application/json", "apikey": BASE_CLE, "Authorization": "Bearer " + BASE_CLE },
         body: JSON.stringify({
-          nom: get("name"), email: get("email"), telephone: get("phone") || null, objet: subject,
-          date_souhaitee: get("date") || null, personnes: isNaN(guests) ? null : guests, message: get("message")
+          nom: get("name"), email: get("email"), telephone: get("phone"), objet: subject,
+          date: get("date"), heure: get("time"), personnes: get("guests"), commentaire: get("message")
         })
-      }).then(function (r) { return r.ok; }).catch(function () { return false; });
+      }).then(function (r) { return r.json().catch(function () { return {}; }); })
+        .catch(function () { return { erreur: "reseau" }; });
 
-      // 2) Notification par e-mail
-      var parMail = fetch(FORM_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify(payload)
-      })
-        .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (data) { return !!data && String(data.success) === "true"; })
-        .catch(function () { return false; });
+      enBase.then(function (res) {
+        if (res && MESSAGES_ERREUR[res.erreur]) {
+          showStatus(MESSAGES_ERREUR[res.erreur], "error");
+          if (submitBtn) submitBtn.disabled = false;
+          return;
+        }
+        // 2) Notification par e-mail (en plus du SMS)
+        var parMail = fetch(FORM_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .then(function (data) { return !!data && String(data.success) === "true"; })
+          .catch(function () { return false; });
 
-      Promise.all([enBase, parMail])
-        .then(function (r) {
-          if (!r[0] && !r[1]) throw new Error("refused");
+        parMail.then(function (mailOk) {
+          if (!(res && res.ok) && !mailOk) {
+            showStatus("L'envoi a échoué. Réessayez, appelez-nous au 06 70 10 94 54 ou écrivez-nous sur Instagram.", "error");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+          }
           contactForm.reset();
           contactForm.hidden = true;
-          showStatus("Merci, votre demande a bien été envoyée — on vous répond très vite.", "success");
-        })
-        .catch(function () {
-          showStatus("L'envoi a échoué. Réessayez, appelez-nous au 06 70 10 94 54 ou écrivez-nous sur Instagram.", "error");
-          if (submitBtn) submitBtn.disabled = false;
+          showStatus("Merci, votre demande a bien été envoyée" + (res && res.sms_client ? " : vous allez recevoir un SMS de confirmation de réception." : ". On vous répond très vite."), "success");
         });
+      });
     });
   }
 

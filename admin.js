@@ -307,7 +307,7 @@
         el("div", { class: "demande__haut" }, el("h3", { text: d.nom }), el("span", { class: "badge " + (d.statut === "nouvelle" ? "badge--nouvelle" : "badge--ok"), text: d.statut === "nouvelle" ? "À traiter" : (d.statut === "traitee" ? "Traitée" : "Archivée") }), el("span", { class: "muted", text: "reçue le " + dateFr(d.created_at, true) })),
         el("div", { class: "demande__meta" },
           el("span", { text: "Objet : " + (d.objet || "—") }),
-          d.date_souhaitee ? el("span", { text: "Date souhaitée : " + dateFr(d.date_souhaitee) }) : null,
+          d.date_souhaitee ? el("span", { text: "Date souhaitée : " + dateFr(d.date_souhaitee) + (d.heure ? " à " + String(d.heure).replace(":", "h") : "") }) : null,
           d.personnes ? el("span", { text: d.personnes + " personne" + (d.personnes > 1 ? "s" : "") }) : null,
           el("span", { text: d.email }), d.telephone ? el("span", { text: d.telephone }) : null),
         d.message ? el("p", { class: "demande__message", text: d.message }) : null,
@@ -323,6 +323,24 @@
     });
   }
   $("filtreDemandes").addEventListener("change", afficherDemandes);
+  $("btnSmsTest").addEventListener("click", async function () {
+    var numero = prompt("Numéro de portable qui doit recevoir le SMS de test :", "06 70 10 94 54");
+    if (numero === null) return;
+    var b = $("btnSmsTest"); b.disabled = true; b.textContent = "Envoi…";
+    var s = (await sb.auth.getSession()).data.session, d = {};
+    try {
+      var rep = await fetch(SUPABASE_URL + "/functions/v1/reservation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_CLE, Authorization: "Bearer " + (s ? s.access_token : "") },
+        body: JSON.stringify({ action: "test_sms", numero: numero })
+      });
+      d = await rep.json().catch(function () { return {}; });
+    } catch (e) { d = { erreur: "reseau" }; }
+    b.disabled = false; b.textContent = "Envoyer un SMS de test";
+    if (d.ok) return toast("SMS de test envoyé au " + d.numero + " ✓");
+    var msg = { cle_manquante: "SMS impossible : la clé Brevo n'est pas encore ajoutée dans Supabase (secret BREVO_API_KEY).", numero: "Numéro invalide : indiquez un portable français (06 ou 07).", "402": "SMS refusé par Brevo : plus de crédits SMS sur le compte.", unauthorized: "La clé Brevo est refusée : vérifiez-la dans Supabase.", permission_denied: "Le compte Brevo n'a pas encore accès aux SMS (à activer chez Brevo)." }[d.erreur];
+    toast(msg || "Le SMS n'est pas parti (" + (d.erreur || "erreur") + "). Vérifiez les crédits SMS et la clé Brevo.", true);
+  });
   async function statutDemande(d, s) {
     var r = await sb.from("demandes").update({ statut: s }).eq("id", d.id);
     if (r.error) return toast("Erreur : mise à jour impossible.", true);

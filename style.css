@@ -1265,3 +1265,4 @@ html.roue-modal-ouverte, html.roue-modal-ouverte body { overflow: hidden; }
   .nav-compte { padding: .5rem; }
   .nav-compte__texte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+.form__facultatif { font-weight: 400; opacity: .7; }

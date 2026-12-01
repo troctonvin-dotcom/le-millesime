@@ -127,3 +127,6 @@ begin
 end $$;
 revoke execute on function public.reserver_place(uuid, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.reserver_place(uuid, uuid, text, text, text) to service_role;
+
+-- Heure souhaitée des réservations de table (ajout du 1er décembre)
+alter table public.demandes add column if not exists heure text check (heure is null or heure ~ '^[0-2][0-9]:[0-5][0-9]$');
